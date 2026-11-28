@@ -45,9 +45,9 @@ enum custom_keycodes {
     IZH_RCBR, IZH_LT,   IZH_GT,   IZH_LBRC, IZH_RBRC, IZH_NUM,  IZH_LAQT, IZH_RAQT,
     IZH_LCQT, IZH_RCQT, IZH_DEG,  IZH_BYAT, IZH_SYAT, IZH_BFIT, IZH_SFIT, IZH_BIZH,
     IZH_SIZH, IZH_BI,   IZH_SI,   IZH_DASH, IZH_MINS, IZH_RUB,  IZH_COM,  IZH_PER,
-    IZH_UP8,  IZH_DWN8, US_X1,    US_X2,    IZH_BILD, IZH_BACK, IZH_VER,
+    IZH_SCUP, IZH_SCDN, US_X1,    US_X2,    IZH_BILD, IZH_BACK, IZH_VER,
     IZH_YAT,  IZH_FITA, IZH_IZHC, IZH_IDEC,
-    IZH_SOFT, IZH_SHA
+    IZH_SOFT, IZH_SHA,  IZH_ZHE
 };
 
 #define CT_VER  IZH_VER
@@ -129,12 +129,12 @@ bool get_permissive_hold(uint16_t keycode, keyrecord_t *record) {
 }
 
 /* Instant double tap: first tap types the base letter at once,
- * a quick second tap erases it and types the alternate (ь -> ъ, ш -> щ).
+ * a quick second tap erases it and types the alternate (ь -> ъ, ш -> щ, ж -> э).
  * A third quick tap starts over with the base letter. */
 static uint16_t dt_last_key   = KC_NO;  /* custom key of the previous tap   */
 static uint16_t dt_timer      = 0;      /* time of the previous tap         */
 static bool     dt_converted  = false;  /* previous tap already gave ъ / щ  */
-static uint16_t dt_registered[2] = {KC_NO, KC_NO}; /* code held per key, for release */
+static uint16_t dt_registered[3] = {KC_NO, KC_NO, KC_NO}; /* code held per key, for release */
 
 static void tap_backspace_without_shift(void) {
     uint8_t mods      = get_mods();
@@ -171,9 +171,81 @@ static bool process_instant_double(uint16_t keycode, keyrecord_t *record,
     return false;
 }
 
+/* Scroll keys on the Nav layer: move the view and the caret together by one
+ * line, so the caret keeps its position on the screen. Ctrl+Up/Down scrolls
+ * the view in code editors, Up/Down moves the caret.
+ * Tap = one line; hold = auto-repeat at full speed. */
+#define SCROLL_REPEAT_DELAY 250  /* ms before auto-repeat starts            */
+#define SCROLL_REPEAT_RATE   20  /* repeat interval, ms (20 ms = 50 lines/s) */
+
+static int8_t   scroll_dir      = 0;  /* 1 = down, -1 = up, 0 = not scrolling */
+static uint16_t scroll_timer    = 0;  /* time of the last step                */
+static uint16_t scroll_interval = 0;  /* wait before the next step, ms        */
+
+static void scroll_step(int8_t dir) {
+    uint8_t mods      = get_mods();
+    uint8_t weak_mods = get_weak_mods();
+    /* scroll the view without the user's mods (Ctrl+Shift+Down is another command) */
+    clear_mods();
+    clear_weak_mods();
+    tap_code16(dir > 0 ? C(KC_DOWN) : C(KC_UP));
+    set_mods(mods);
+    set_weak_mods(weak_mods);
+    /* move the caret with the user's mods, so holding Shift extends the selection */
+    tap_code(dir > 0 ? KC_DOWN : KC_UP);
+}
+
+static bool process_scroll_key(int8_t dir, keyrecord_t *record) {
+    if (record->event.pressed) {
+        scroll_step(dir);
+        scroll_dir      = dir;
+        scroll_timer    = timer_read();
+        scroll_interval = SCROLL_REPEAT_DELAY;
+    } else if (scroll_dir == dir) {
+        scroll_dir = 0;
+    }
+    return false;
+}
+
+void housekeeping_task_user(void) {
+    if (scroll_dir != 0 && timer_elapsed(scroll_timer) >= scroll_interval) {
+        scroll_step(scroll_dir);
+        scroll_timer    = timer_read();
+        scroll_interval = SCROLL_REPEAT_RATE;
+    }
+}
+
+/* Dynamic macro: pressing Play while recording stops the recording instead of
+ * nesting the macro into itself (which would loop forever on playback).
+ * Dynamic macros are processed before process_record_user, so this has to be
+ * done in pre_process_record_user. */
+static bool dm_recording = false;
+
+bool dynamic_macro_record_start_user(int8_t direction) {
+    dm_recording = true;
+    dynamic_macro_led_blink();
+    return true;
+}
+
+bool dynamic_macro_record_end_user(int8_t direction) {
+    dm_recording = false;
+    dynamic_macro_led_blink();
+    return true;
+}
+
+bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
+    if (dm_recording && keycode == DM_PLY1) {
+        if (record->event.pressed) {
+            dynamic_macro_stop_recording();
+        }
+        return false;
+    }
+    return true;
+}
+
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     /* any other key breaks the double-tap chain */
-    if (record->event.pressed && keycode != IZH_SOFT && keycode != IZH_SHA) {
+    if (record->event.pressed && keycode != IZH_SOFT && keycode != IZH_SHA && keycode != IZH_ZHE) {
         dt_last_key = KC_NO;
     }
 
@@ -182,6 +254,8 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
             return process_instant_double(keycode, record, 0, KC_M, KC_RBRC);
         case IZH_SHA:  /* ш, double: щ */
             return process_instant_double(keycode, record, 1, KC_I, KC_O);
+        case IZH_ZHE:  /* ж, double: э */
+            return process_instant_double(keycode, record, 2, KC_SCLN, KC_QUOT);
 
         case CT_BACK:
             if (record->event.pressed) {
@@ -211,18 +285,10 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                 return false;
             }
             break;
-        case IZH_UP8:
-            if (record->event.pressed) {
-                SEND_STRING(SS_TAP(X_UP) SS_TAP(X_UP) SS_TAP(X_UP) SS_TAP(X_UP));
-                SEND_STRING(SS_TAP(X_UP) SS_TAP(X_UP) SS_TAP(X_UP) SS_TAP(X_UP));
-            }
-            return false;
-        case IZH_DWN8:
-            if (record->event.pressed) {
-                SEND_STRING(SS_TAP(X_DOWN) SS_TAP(X_DOWN) SS_TAP(X_DOWN) SS_TAP(X_DOWN));
-                SEND_STRING(SS_TAP(X_DOWN) SS_TAP(X_DOWN) SS_TAP(X_DOWN) SS_TAP(X_DOWN));
-            }
-            return false;
+        case IZH_SCUP: /* view and caret up one line, repeats when held */
+            return process_scroll_key(-1, record);
+        case IZH_SCDN: /* view and caret down one line, repeats when held */
+            return process_scroll_key(1, record);
 
         case US_X1: /*X#*/
             if (record->event.pressed) { SEND_STRING(SS_TAP(X_RALT)); SEND_STRING("0023"); } return false;
@@ -250,7 +316,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
             if (record->event.pressed) { send_cased("1030", "1110"); } return false;
 
         case IZH_VER: /* Firmware version */
-            if (record->event.pressed) { SEND_STRING("1.7"); } return false;
+            if (record->event.pressed) { SEND_STRING("1.11"); } return false;
 
         case US_HASH: /*#*/
             if (record->event.pressed) { SEND_STRING(SS_TAP(X_RALT)); SEND_STRING("0023"); } return false;
@@ -357,13 +423,13 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
     /* Rus base layer
      * ┌─────┬─────┬─────┬─────┬─────┬─────┐  ┌─────┬─────┬─────┬─────┬─────┬─────┐
-     * │  Э  │  Й  │  Ц  │  У  │  К  │  Е  │  │  Н  │  Г  │ Ш Щ │  Б  │  З  │  Х  │
-     * │  '  │  Q  │  W  │  E  │  R  │  T  │  │  Y  │  U  │  I  │  ,  │  P  │  [  │
+     * │  Ё  │  Й  │  Ц  │  У  │  К  │  Е  │  │  Н  │  Г  │ Ш Щ │  Б  │  З  │  Х  │
+     * │  `  │  Q  │  W  │  E  │  R  │  T  │  │  Y  │  U  │  I  │  ,  │  P  │  [  │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
-     * │ Lat │  Ф  │  Ы  │  В  │  А  │  П  │  │  Р  │  О  │  Л  │  Д  │  Ж  │ Rus │
+     * │ Lat │  Ф  │  Ы  │  В  │  А  │  П  │  │  Р  │  О  │  Л  │  Д  │ Ж Э │ Rus │
      * │     │  A  │  S  │  D  │  F  │  G  │  │  H  │  J  │  K  │  L  │  ;  │     │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
-     * │  Ё  │  Я  │  Ч  │  С  │  М  │  И  │  │  Т  │ Ь Ъ │  ,  │  .  │  Ю  │  /  │
+     * │     │  Я  │  Ч  │  С  │  М  │  И  │  │  Т  │ Ь Ъ │  ,  │  .  │  Ю  │  /  │
      * │     │  Z  │  X  │  C  │  V  │  B  │  │  N  │  M  │  ?  │  /  │  .  │     │
      * └─────┴─────┴─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┴─────┴─────┘
      *                   │ Esc │Bkspc│Enter│  │     │Space│Shift│
@@ -371,9 +437,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      *                   └─────┴─────┴─────┘  └─────┴─────┴─────┘
      */
     [1] = LAYOUT_ortho_4x16(
-        KC_QUOT,  KC_Q,  KC_W,      KC_E,  KC_R,  KC_T,       KC_Y,  KC_U,      IZH_SHA  , KC_COMM, KC_P,    KC_LBRC,
-        CT_LAT,   KC_A,  KC_S,      KC_D,  KC_F,  KC_G,       KC_H,  KC_J,      KC_K,      KC_L,    KC_SCLN, RUS_LT,
-        KC_GRV,   KC_Z,  KC_X,      KC_C,  KC_V,  KC_B,       KC_N,  IZH_SOFT , KC_QUES,   KC_SLSH, KC_DOT,  KC_NO,
+        KC_GRV,   KC_Q,  KC_W,      KC_E,  KC_R,  KC_T,       KC_Y,  KC_U,      IZH_SHA  , KC_COMM, KC_P,    KC_LBRC,
+        CT_LAT,   KC_A,  KC_S,      KC_D,  KC_F,  KC_G,       KC_H,  KC_J,      KC_K,      KC_L,    IZH_ZHE, RUS_LT,
+        KC_NO,    KC_Z,  KC_X,      KC_C,  KC_V,  KC_B,       KC_N,  IZH_SOFT , KC_QUES,   KC_SLSH, KC_DOT,  KC_NO,
         LCTL_T(KC_ESC),  LT(4, KC_BSPC),   LT(3, KC_ENT),     MO(2), LT(5, KC_SPC),        KC_RSFT
     ),
 
@@ -415,9 +481,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
     /* Fn layer
      * ┌─────┬─────┬─────┬─────┬─────┬─────┐  ┌─────┬─────┬─────┬─────┬─────┬─────┐
-     * │ F5  │ Redo│ Cut │Paste│ Copy│ Undo│  │     │CpsLk│PrScr│     │     │ Ver │
+     * │ F5  │ Redo│ Cut │Paste│ Copy│ Undo│  │ Rec │CpsLk│PrScr│     │     │ Ver │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
-     * │Build│ Win │ Alt │ Ctrl│Shift│ CMNT│  │     │Shift│ Ctrl│ Alt │ Win │  /  │
+     * │Build│ Win │ Alt │ Ctrl│Shift│ CMNT│  │ Play│Shift│ Ctrl│ Alt │ Win │  /  │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
      * │  /  │ Win1│ Win2│ Win3│ Win4│S-F12│  │ F5  │ F8  │ F9  │ F10 │ F11 │  /  │
      * └─────┴─────┴─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┴─────┴─────┘
@@ -425,17 +491,17 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      *                   └─────┴─────┴─────┘  └─────┴─────┴─────┘
      */
     [4] = LAYOUT_ortho_4x16(
-        KC_F5,   C(KC_Y),  C(KC_X),  C(KC_V),  C(KC_C),  C(KC_Z),      KC_NO,   KC_CAPS,  KC_PSCR,  KC_NO,    KC_NO,    IZH_VER,
-        CT_BILD, KC_LGUI,  KC_LALT,  KC_LCTL,  KC_LSFT,  C(KC_SLSH),   KC_NO,   KC_RSFT,  KC_RCTL,  KC_LALT,  KC_RGUI,  KC_NO,
+        KC_F5,   C(KC_Y),  C(KC_X),  C(KC_V),  C(KC_C),  C(KC_Z),      DM_REC1, KC_CAPS,  KC_PSCR,  KC_NO,    KC_NO,    IZH_VER,
+        CT_BILD, KC_LGUI,  KC_LALT,  KC_LCTL,  KC_LSFT,  C(KC_SLSH),   DM_PLY1, KC_RSFT,  KC_RCTL,  KC_LALT,  KC_RGUI,  KC_NO,
         KC_NO,   G(KC_1),  G(KC_2),  G(KC_3),  G(KC_4),  S(KC_F12),    KC_F5,   KC_F8,    KC_F9,    KC_F10,   KC_F11,   KC_NO,
                                      KC_ESC,   KC_NO,    KC_ENT,       KC_NO,   KC_SPC,   KC_NO
     ),
 
     /* Nav layer
      * ┌─────┬─────┬─────┬─────┬─────┬─────┬┬─────┬─────┬─────┬─────┬─────┬─────┐
-     * │     │ Redo│ Cut │Paste│ Copy│ Undo││Up8  │ Home│ Up  │ End │     │     │
+     * │     │ Redo│ Cut │Paste│ Copy│ Undo││Scr↑ │ Home│ Up  │ End │     │     │
      * ├─────┼─────┼─────┼─────┼─────┼─────┼┼─────┼─────┼─────┼─────┼─────┼─────┤
-     * │Build│ Win │ Alt │ Ctrl│Shift│ CMNT││Down8│ Left│ Down│Right│ Tab │  /  │
+     * │Build│ Win │ Alt │ Ctrl│Shift│ CMNT││Scr↓ │ Left│ Down│Right│ Tab │  /  │
      * ├─────┼─────┼─────┼─────┼─────┼─────┼┼─────┼─────┼─────┼─────┼─────┼─────┤
      * │  /  │ Win1│ Win2│ Win3│ Win4│ Win5││ Del │Ctl-L│Ctl-R│ Back│     │  /  │
      * └─────┴─────┴─────┼─────┼─────┼─────┼┼─────┼─────┼─────┼─────┴─────┴─────┘
@@ -443,8 +509,8 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      *                   └─────┴─────┴─────┴┴─────┴─────┴─────┘
      */
     [5] = LAYOUT_ortho_4x16(
-        KC_NO,   C(KC_Y),  C(KC_X),  C(KC_V),  C(KC_C),  C(KC_Z),         IZH_UP8,   KC_HOME,     KC_UP,       KC_END,   KC_NO,   KC_NO,
-        CT_BILD, KC_LGUI,  KC_LALT,  KC_LCTL,  KC_LSFT,  C(KC_SLSH),      IZH_DWN8,  KC_LEFT,     KC_DOWN,     KC_RGHT,  KC_TAB,  KC_NO,
+        KC_NO,   C(KC_Y),  C(KC_X),  C(KC_V),  C(KC_C),  C(KC_Z),         IZH_SCUP,  KC_HOME,     KC_UP,       KC_END,   KC_NO,   KC_NO,
+        CT_BILD, KC_LGUI,  KC_LALT,  KC_LCTL,  KC_LSFT,  C(KC_SLSH),      IZH_SCDN,  KC_LEFT,     KC_DOWN,     KC_RGHT,  KC_TAB,  KC_NO,
         KC_NO,   G(KC_1),  G(KC_2),  G(KC_3),  G(KC_4),  G(KC_5),         KC_DEL,    C(KC_LEFT),  C(KC_RGHT),  CT_BACK,  KC_NO,   KC_NO,
                                      KC_ESC,   KC_BSPC,  KC_ENT,          KC_NO,     KC_NO,       KC_NO
     ),

@@ -517,20 +517,20 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
     /* Old orthography layer (hold Rus)
      * ┌─────┬─────┬─────┬─────┬─────┬─────┐  ┌─────┬─────┬─────┬─────┬─────┬─────┐
-     * │     │  „  │  “  │  «  │  »  │ ѣ Ѣ │  │     │     │     │     │     │     │
+     * │     │  „  │  “  │  «  │  »  │  °  │  │     │     │     │     │     │     │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
-     * │     │ ѳ Ѳ │     │  °  │  ₽  │     │  │     │     │     │     │     │_Rus_│
+     * │     │ ѳ Ѳ │     │  ₽  │ ѣ Ѣ │     │  │     │     │     │     │     │_Rus_│
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
-     * │     │     │  —  │  −  │ ѵ Ѵ │ і І │  │     │     │     │     │     │     │
+     * │     │     │  —  │  −  │ і І │ ѵ Ѵ │  │     │     │     │     │     │     │
      * └─────┴─────┴─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┴─────┴─────┘
      *                   │  ▽  │  ▽  │  ▽  │  │  ▽  │  ▽  │Shift│
      *                   └─────┴─────┴─────┘  └─────┴─────┴─────┘
      * Uppercase letters: hold Shift (right thumb)
      */
     [6] = LAYOUT_ortho_4x16(
-        KC_NO,   US_LCQT,  US_RCQT,  US_LAQT,  US_RAQT,  IZH_YAT,      KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,
-        KC_NO,   IZH_FITA, KC_NO,    US_DEG,   US_RUB,   KC_NO,        KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_TRNS,
-        KC_NO,   KC_NO,    US_DASH,  US_MINS,  IZH_IZHC, IZH_IDEC,     KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,
+        KC_NO,   US_LCQT,  US_RCQT,  US_LAQT,  US_RAQT,  US_DEG,       KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,
+        KC_NO,   IZH_FITA, KC_NO,    US_RUB,   IZH_YAT,  KC_NO,        KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_TRNS,
+        KC_NO,   KC_NO,    US_DASH,  US_MINS,  IZH_IDEC, IZH_IZHC,     KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,
                                      KC_TRNS,  KC_TRNS,  KC_TRNS,      KC_TRNS, KC_TRNS, KC_TRNS
     )
 };

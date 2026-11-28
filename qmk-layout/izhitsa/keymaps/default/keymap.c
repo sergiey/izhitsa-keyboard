@@ -47,7 +47,7 @@ enum custom_keycodes {
     IZH_SIZH, IZH_BI,   IZH_SI,   IZH_DASH, IZH_MINS, IZH_RUB,  IZH_COM,  IZH_PER,
     IZH_SCUP, IZH_SCDN, US_X1,    US_X2,    IZH_BILD, IZH_BACK, IZH_VER,
     IZH_YAT,  IZH_FITA, IZH_IZHC, IZH_IDEC,
-    IZH_SOFT, IZH_SHA,  IZH_ZHE
+    IZH_SOFT, IZH_SHA,  IZH_ZHE, IZH_SHORT_I
 };
 
 #define CT_VER  IZH_VER
@@ -129,12 +129,12 @@ bool get_permissive_hold(uint16_t keycode, keyrecord_t *record) {
 }
 
 /* Instant double tap: first tap types the base letter at once,
- * a quick second tap erases it and types the alternate (ь -> ъ, ш -> щ, ж -> э).
+ * a quick second tap erases it and types the alternate (ь -> ъ, ш -> щ, ж -> э, й -> ё).
  * A third quick tap starts over with the base letter. */
 static uint16_t dt_last_key   = KC_NO;  /* custom key of the previous tap   */
 static uint16_t dt_timer      = 0;      /* time of the previous tap         */
-static bool     dt_converted  = false;  /* previous tap already gave ъ / щ  */
-static uint16_t dt_registered[3] = {KC_NO, KC_NO, KC_NO}; /* code held per key, for release */
+static bool     dt_converted  = false;  /* previous tap produced the alternate  */
+static uint16_t dt_registered[4] = {KC_NO, KC_NO, KC_NO, KC_NO}; /* code held per key, for release */
 
 static void tap_backspace_without_shift(void) {
     uint8_t mods      = get_mods();
@@ -245,7 +245,7 @@ bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     /* any other key breaks the double-tap chain */
-    if (record->event.pressed && keycode != IZH_SOFT && keycode != IZH_SHA && keycode != IZH_ZHE) {
+    if (record->event.pressed && keycode != IZH_SOFT && keycode != IZH_SHA && keycode != IZH_ZHE && keycode != IZH_SHORT_I) {
         dt_last_key = KC_NO;
     }
 
@@ -256,6 +256,8 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
             return process_instant_double(keycode, record, 1, KC_I, KC_O);
         case IZH_ZHE:  /* ж, double: э */
             return process_instant_double(keycode, record, 2, KC_SCLN, KC_QUOT);
+        case IZH_SHORT_I:  /* й, double: ё */
+            return process_instant_double(keycode, record, 3, KC_Q, KC_GRV);
 
         case CT_BACK:
             if (record->event.pressed) {
@@ -423,8 +425,8 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
     /* Rus base layer
      * ┌─────┬─────┬─────┬─────┬─────┬─────┐  ┌─────┬─────┬─────┬─────┬─────┬─────┐
-     * │  Ё  │  Й  │  Ц  │  У  │  К  │  Е  │  │  Н  │  Г  │ Ш Щ │  Б  │  З  │  Х  │
-     * │  `  │  Q  │  W  │  E  │  R  │  T  │  │  Y  │  U  │  I  │  ,  │  P  │  [  │
+     * │     │ Й Ё │  Ц  │  У  │  К  │  Е  │  │  Н  │  Г  │ Ш Щ │  Б  │  З  │  Х  │
+     * │     │  Q  │  W  │  E  │  R  │  T  │  │  Y  │  U  │  I  │  ,  │  P  │  [  │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
      * │ Lat │  Ф  │  Ы  │  В  │  А  │  П  │  │  Р  │  О  │  Л  │  Д  │ Ж Э │ Rus │
      * │     │  A  │  S  │  D  │  F  │  G  │  │  H  │  J  │  K  │  L  │  ;  │     │
@@ -437,7 +439,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      *                   └─────┴─────┴─────┘  └─────┴─────┴─────┘
      */
     [1] = LAYOUT_ortho_4x16(
-        KC_GRV,   KC_Q,  KC_W,      KC_E,  KC_R,  KC_T,       KC_Y,  KC_U,      IZH_SHA  , KC_COMM, KC_P,    KC_LBRC,
+        KC_NO,    IZH_SHORT_I, KC_W,      KC_E,  KC_R,  KC_T,       KC_Y,  KC_U,      IZH_SHA  , KC_COMM, KC_P,    KC_LBRC,
         CT_LAT,   KC_A,  KC_S,      KC_D,  KC_F,  KC_G,       KC_H,  KC_J,      KC_K,      KC_L,    IZH_ZHE, RUS_LT,
         KC_NO,    KC_Z,  KC_X,      KC_C,  KC_V,  KC_B,       KC_N,  IZH_SOFT , KC_QUES,   KC_SLSH, KC_DOT,  KC_NO,
         LCTL_T(KC_ESC),  LT(4, KC_BSPC),   LT(3, KC_ENT),     MO(2), LT(5, KC_SPC),        KC_RSFT

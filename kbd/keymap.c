@@ -39,24 +39,24 @@ void send_shift_alt_0(void) {
 }
 
 enum custom_keycodes {
-    IZH_LAT = SAFE_RANGE,
-    IZH_RUS,  IZH_HASH, IZH_PIPE, IZH_QUES, IZH_CIRC, IZH_GRV,  IZH_AMPR, IZH_COLN,
+    IZH_HASH = SAFE_RANGE, IZH_PIPE, IZH_QUES, IZH_CIRC, IZH_GRV,  IZH_AMPR, IZH_COLN,
     IZH_QUOT, IZH_DQT,  IZH_DLR,  IZH_SCLN, IZH_TILD, IZH_SLSH, IZH_AT,   IZH_LCBR, 
     IZH_RCBR, IZH_LT,   IZH_GT,   IZH_LBRC, IZH_RBRC, IZH_NUM,  IZH_LAQT, IZH_RAQT,
     IZH_LCQT, IZH_RCQT, IZH_DEG,  IZH_BYAT, IZH_SYAT, IZH_BFIT, IZH_SFIT, IZH_BIZH,
     IZH_SIZH, IZH_BI,   IZH_SI,   IZH_DASH, IZH_MINS, IZH_RUB,  IZH_COM,  IZH_PER,
     IZH_SCUP, IZH_SCDN, US_X1,    US_X2,    IZH_BILD, IZH_BACK, IZH_VER,
-    IZH_YAT,  IZH_FITA, IZH_IZHC, IZH_IDEC,
-    IZH_SOFT, IZH_SHA,  IZH_ZHE, IZH_SHORT_I
+    IZH_YAT,  IZH_FITA, IZH_IDEC, IZH_IZHC,
+    IZH_SOFT, IZH_SHA
 };
 
 #define CT_VER  IZH_VER
 #define CT_BACK IZH_BACK
 #define CT_BILD IZH_BILD
 #define CT_CMNT IZH_CMNT
-#define CT_LAT  IZH_LAT
-#define CT_RUS  IZH_RUS
-#define RUS_LT  LT(6, KC_F24)   /* tap: Russian layout, hold: old-orthography layer */
+#define CTRL_LAT   LCTL_T(KC_F22)  /* tap: Latin layout, hold: Ctrl */
+#define SYM_ESC    LT(2, KC_ESC)   /* tap: Esc, hold: Symbols layer */
+#define SHIFT_RUS  RSFT_T(KC_F23)  /* tap: Russian layout, hold: Shift */
+#define YO_LT      LT(6, KC_GRV)   /* tap: yo, hold: old-orthography layer */
 #define US_HASH IZH_HASH
 #define US_PIPE IZH_PIPE
 #define US_QUES IZH_QUES
@@ -119,22 +119,27 @@ static void send_cased(const char *upper, const char *lower) {
     send_keyboard_report();
 }
 
-/* Rus key: nested press (hold Rus, tap letter) = layer; fast roll Rus -> letter = layout switch */
+/* Resolve a hold normally even immediately after a tap of these keys. */
+uint16_t get_quick_tap_term(uint16_t keycode, keyrecord_t *record) {
+    return (keycode == CTRL_LAT || keycode == SYM_ESC || keycode == SHIFT_RUS) ? 0 : QUICK_TAP_TERM;
+}
+
+/* Yo key: a nested press activates the layer; a fast roll types yo. */
 bool get_hold_on_other_key_press(uint16_t keycode, keyrecord_t *record) {
-    return keycode != RUS_LT;
+    return keycode != YO_LT;
 }
 
 bool get_permissive_hold(uint16_t keycode, keyrecord_t *record) {
-    return keycode == RUS_LT;
+    return keycode == YO_LT;
 }
 
 /* Instant double tap: first tap types the base letter at once,
- * a quick second tap erases it and types the alternate (ь -> ъ, ш -> щ, ж -> э, й -> ё).
+ * a quick second tap erases it and types the alternate (ь -> ъ, ш -> щ).
  * A third quick tap starts over with the base letter. */
 static uint16_t dt_last_key   = KC_NO;  /* custom key of the previous tap   */
 static uint16_t dt_timer      = 0;      /* time of the previous tap         */
-static bool     dt_converted  = false;  /* previous tap produced the alternate  */
-static uint16_t dt_registered[4] = {KC_NO, KC_NO, KC_NO, KC_NO}; /* code held per key, for release */
+static bool     dt_converted  = false;  /* previous tap already typed the alternate  */
+static uint16_t dt_registered[2] = {KC_NO, KC_NO}; /* code held per key, for release */
 
 static void tap_backspace_without_shift(void) {
     uint8_t mods      = get_mods();
@@ -148,22 +153,23 @@ static void tap_backspace_without_shift(void) {
     send_keyboard_report();
 }
 
+static bool instant_double_is_alternate(uint16_t keycode) {
+    bool alternate = dt_last_key == keycode && !dt_converted &&
+                     timer_elapsed(dt_timer) < TAPPING_TERM;
+    if (alternate) {
+        tap_backspace_without_shift();
+    }
+    dt_last_key  = keycode;
+    dt_timer     = timer_read();
+    dt_converted = alternate;
+    return alternate;
+}
+
 static bool process_instant_double(uint16_t keycode, keyrecord_t *record,
                                    uint8_t idx, uint16_t base, uint16_t alt) {
     if (record->event.pressed) {
-        bool quick = dt_last_key == keycode && !dt_converted &&
-                     timer_elapsed(dt_timer) < TAPPING_TERM;
-        if (quick) {
-            tap_backspace_without_shift();
-            dt_registered[idx] = alt;
-            dt_converted       = true;
-        } else {
-            dt_registered[idx] = base;
-            dt_converted       = false;
-        }
+        dt_registered[idx] = instant_double_is_alternate(keycode) ? alt : base;
         register_code(dt_registered[idx]);
-        dt_last_key = keycode;
-        dt_timer    = timer_read();
     } else {
         unregister_code(dt_registered[idx]);
         dt_registered[idx] = KC_NO;
@@ -245,7 +251,7 @@ bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     /* any other key breaks the double-tap chain */
-    if (record->event.pressed && keycode != IZH_SOFT && keycode != IZH_SHA && keycode != IZH_ZHE && keycode != IZH_SHORT_I) {
+    if (record->event.pressed && keycode != IZH_SOFT && keycode != IZH_SHA) {
         dt_last_key = KC_NO;
     }
 
@@ -254,10 +260,6 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
             return process_instant_double(keycode, record, 0, KC_M, KC_RBRC);
         case IZH_SHA:  /* ш, double: щ */
             return process_instant_double(keycode, record, 1, KC_I, KC_O);
-        case IZH_ZHE:  /* ж, double: э */
-            return process_instant_double(keycode, record, 2, KC_SCLN, KC_QUOT);
-        case IZH_SHORT_I:  /* й, double: ё */
-            return process_instant_double(keycode, record, 3, KC_Q, KC_GRV);
 
         case CT_BACK:
             if (record->event.pressed) {
@@ -271,22 +273,26 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                 return false;
             }
             break;
-        case CT_LAT:
+        case CTRL_LAT:
+            if (!record->tap.count) {
+                return true;
+            }
             if (record->event.pressed) {
                 layer_move(0);
                 send_shift_alt_0();
                 selected_layout = 0;
-                return false;
             }
-            break;
-        case CT_RUS:
+            return false;
+        case SHIFT_RUS:
+            if (!record->tap.count) {
+                return true;
+            }
             if (record->event.pressed) {
                 layer_move(1);
                 send_shift_alt_1();
                 selected_layout = 1;
-                return false;
             }
-            break;
+            return false;
         case IZH_SCUP: /* view and caret up one line, repeats when held */
             return process_scroll_key(-1, record);
         case IZH_SCDN: /* view and caret down one line, repeats when held */
@@ -297,28 +303,17 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         case US_X2: /*X;*/
             if (record->event.pressed) { SEND_STRING(SS_TAP(X_RALT)); SEND_STRING("0059"); } return false;
 
-        case RUS_LT:
-            if (record->tap.count) {
-                if (record->event.pressed) {
-                    layer_move(1);
-                    send_shift_alt_1();
-                    selected_layout = 1;
-                }
-                return false;
-            }
-            return true;
-
         case IZH_YAT:  /* Ѣ ѣ */
             if (record->event.pressed) { send_cased("1122", "1123"); } return false;
         case IZH_FITA: /* Ѳ ѳ */
             if (record->event.pressed) { send_cased("1138", "1139"); } return false;
-        case IZH_IZHC: /* Ѵ ѵ */
-            if (record->event.pressed) { send_cased("1140", "1141"); } return false;
         case IZH_IDEC: /* І і */
             if (record->event.pressed) { send_cased("1030", "1110"); } return false;
+        case IZH_IZHC: /* Ѵ ѵ */
+            if (record->event.pressed) { send_cased("1140", "1141"); } return false;
 
         case IZH_VER: /* Firmware version */
-            if (record->event.pressed) { SEND_STRING("1.11"); } return false;
+            if (record->event.pressed) { SEND_STRING("1.12"); } return false;
 
         case US_HASH: /*#*/
             if (record->event.pressed) { SEND_STRING(SS_TAP(X_RALT)); SEND_STRING("0023"); } return false;
@@ -408,41 +403,41 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      * ┌─────┬─────┬─────┬─────┬─────┬─────┐  ┌─────┬─────┬─────┬─────┬─────┬─────┐
      * │     │  Q  │  W  │  E  │  R  │  T  │  │  Y  │  U  │  I  │  O  │     │     │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
-     * │ Lat │  A  │  S  │  D  │  F  │  G  │  │  H  │  J  │  K  │  L  │  P  │ Rus │
+     * │     │  A  │  S  │  D  │  F  │  G  │  │  H  │  J  │  K  │  L  │  P  │     │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
      * │  /  │  Z  │  X  │  C  │  V  │  B  │  │  N  │  M  │  ,  │  .  │     │  /  │
      * └─────┴─────┴─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┴─────┴─────┘
-     *                   │ Esc │Bkspc│Enter│  │     │Space│Shift│
-     *                   │ Ctrl│ Fun │ Num │  │ Sym │ Nav │     │
+     *                   │ Lat │Bkspc│Enter│  │ Esc │Space│ Rus │
+     *                   │ Ctrl│ Fun │ Num │  │ Sym │ Nav │Shift│
      *                   └─────┴─────┴─────┘  └─────┴─────┴─────┘
      */
     [0] = LAYOUT_ortho_4x16(
         KC_NO,   KC_Q,  KC_W,  KC_E,  KC_R,  KC_T,     KC_Y,  KC_U,  KC_I,    KC_O,    KC_NO,  KC_NO,
-        CT_LAT,  KC_A,  KC_S,  KC_D,  KC_F,  KC_G,     KC_H,  KC_J,  KC_K,    KC_L,    KC_P,   RUS_LT,
+        KC_NO,   KC_A,  KC_S,  KC_D,  KC_F,  KC_G,     KC_H,  KC_J,  KC_K,    KC_L,    KC_P,   KC_NO,
         KC_NO,   KC_Z,  KC_X,  KC_C,  KC_V,  KC_B,     KC_N,  KC_M,  KC_COMM, KC_DOT,  KC_NO,  KC_NO,
-     LCTL_T(KC_ESC), LT(4, KC_BSPC), LT(3, KC_ENT),    MO(2), LT(5, KC_SPC), KC_RSFT
+     CTRL_LAT, LT(4, KC_BSPC), LT(3, KC_ENT), SYM_ESC, LT(5, KC_SPC), SHIFT_RUS
     ),
 
     /* Rus base layer
      * ┌─────┬─────┬─────┬─────┬─────┬─────┐  ┌─────┬─────┬─────┬─────┬─────┬─────┐
-     * │     │ Й Ё │  Ц  │  У  │  К  │  Е  │  │  Н  │  Г  │ Ш Щ │  Б  │  З  │  Х  │
+     * │  ѣ  │  Й  │  Ц  │  У  │  К  │  Е  │  │  Н  │  Г  │ Ш Щ │  Б  │  З  │  Х  │
      * │     │  Q  │  W  │  E  │  R  │  T  │  │  Y  │  U  │  I  │  ,  │  P  │  [  │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
-     * │ Lat │  Ф  │  Ы  │  В  │  А  │  П  │  │  Р  │  О  │  Л  │  Д  │ Ж Э │ Rus │
-     * │     │  A  │  S  │  D  │  F  │  G  │  │  H  │  J  │  K  │  L  │  ;  │     │
+     * │  Ё  │  Ф  │  Ы  │  В  │  А  │  П  │  │  Р  │  О  │  Л  │  Д  │  Ж  │  Э  │
+     * │  `  │  A  │  S  │  D  │  F  │  G  │  │  H  │  J  │  K  │  L  │  ;  │  '  │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
-     * │     │  Я  │  Ч  │  С  │  М  │  И  │  │  Т  │ Ь Ъ │  ,  │  .  │  Ю  │  /  │
+     * │     │  Я  │  Ч  │  С  │  М  │  И  │  │  Т  │ Ь Ъ │  ,  │  .  │  Ю  │  І  │
      * │     │  Z  │  X  │  C  │  V  │  B  │  │  N  │  M  │  ?  │  /  │  .  │     │
      * └─────┴─────┴─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┴─────┴─────┘
-     *                   │ Esc │Bkspc│Enter│  │     │Space│Shift│
-     *                   │ Ctrl│ Fun │ Num │  │ Sym │ Nav │     │
+     *                   │ Lat │Bkspc│Enter│  │ Esc │Space│ Rus │
+     *                   │ Ctrl│ Fun │ Num │  │ Sym │ Nav │Shift│
      *                   └─────┴─────┴─────┘  └─────┴─────┴─────┘
      */
     [1] = LAYOUT_ortho_4x16(
-        KC_NO,    IZH_SHORT_I, KC_W,      KC_E,  KC_R,  KC_T,       KC_Y,  KC_U,      IZH_SHA  , KC_COMM, KC_P,    KC_LBRC,
-        CT_LAT,   KC_A,  KC_S,      KC_D,  KC_F,  KC_G,       KC_H,  KC_J,      KC_K,      KC_L,    IZH_ZHE, RUS_LT,
-        KC_NO,    KC_Z,  KC_X,      KC_C,  KC_V,  KC_B,       KC_N,  IZH_SOFT , KC_QUES,   KC_SLSH, KC_DOT,  KC_NO,
-        LCTL_T(KC_ESC),  LT(4, KC_BSPC),   LT(3, KC_ENT),     MO(2), LT(5, KC_SPC),        KC_RSFT
+        IZH_YAT,  KC_Q,  KC_W,      KC_E,  KC_R,  KC_T,       KC_Y,  KC_U,      IZH_SHA  , KC_COMM, KC_P,    KC_LBRC,
+        YO_LT,    KC_A,  KC_S,      KC_D,  KC_F,  KC_G,       KC_H,  KC_J,      KC_K,      KC_L,    KC_SCLN, KC_QUOT,
+        KC_NO,    KC_Z,  KC_X,      KC_C,  KC_V,  KC_B,       KC_N,  IZH_SOFT , KC_QUES,   KC_SLSH, KC_DOT,  IZH_IDEC,
+        CTRL_LAT, LT(4, KC_BSPC), LT(3, KC_ENT), SYM_ESC, LT(5, KC_SPC), SHIFT_RUS
     ),
 
     /* Symbols layer
@@ -517,22 +512,21 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
                                      KC_ESC,   KC_BSPC,  KC_ENT,          KC_NO,     KC_NO,       KC_NO
     ),
 
-    /* Old orthography layer (hold Rus)
+    /* Old orthography layer (hold yo)
      * ┌─────┬─────┬─────┬─────┬─────┬─────┐  ┌─────┬─────┬─────┬─────┬─────┬─────┐
-     * │     │  „  │  “  │  «  │  »  │  °  │  │     │     │     │     │     │     │
+     * │     │     │     │     │     │     │  │     │  „  │  “  │  ₽  │  °  │     │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
-     * │     │ ѳ Ѳ │     │  ₽  │ ѣ Ѣ │     │  │     │     │     │     │     │_Rus_│
+     * │ _ё_ │     │     │     │     │     │  │     │  «  │  »  │  —  │  −  │     │
      * ├─────┼─────┼─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┼─────┼─────┤
-     * │     │     │  —  │  −  │ і І │ ѵ Ѵ │  │     │     │     │     │     │     │
+     * │     │     │     │     │     │     │  │     │  ѳ  │  ѵ  │     │     │     │
      * └─────┴─────┴─────┼─────┼─────┼─────┤  ├─────┼─────┼─────┼─────┴─────┴─────┘
-     *                   │  ▽  │  ▽  │  ▽  │  │  ▽  │  ▽  │Shift│
+     *                   │  ▽  │  ▽  │  ▽  │  │  ▽  │  ▽  │  ▽  │
      *                   └─────┴─────┴─────┘  └─────┴─────┴─────┘
-     * Uppercase letters: hold Shift (right thumb)
      */
     [6] = LAYOUT_ortho_4x16(
-        KC_NO,   US_LCQT,  US_RCQT,  US_LAQT,  US_RAQT,  US_DEG,       KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,
-        KC_NO,   IZH_FITA, KC_NO,    US_RUB,   IZH_YAT,  KC_NO,        KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_TRNS,
-        KC_NO,   KC_NO,    US_DASH,  US_MINS,  IZH_IDEC, IZH_IZHC,     KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,   KC_NO,
+        KC_NO,   KC_NO, KC_NO, KC_NO, KC_NO, KC_NO,    KC_NO,   US_LCQT, US_RCQT, US_RUB,  US_DEG,  KC_NO,
+        KC_TRNS, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO,    KC_NO,   US_LAQT, US_RAQT, US_DASH, US_MINS, KC_NO,
+        KC_NO,   KC_NO, KC_NO, KC_NO, KC_NO, KC_NO,    KC_NO,   IZH_FITA, IZH_IZHC, KC_NO, KC_NO, KC_NO,
                                      KC_TRNS,  KC_TRNS,  KC_TRNS,      KC_TRNS, KC_TRNS, KC_TRNS
     )
 };
